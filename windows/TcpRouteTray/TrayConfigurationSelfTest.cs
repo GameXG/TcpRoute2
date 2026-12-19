@@ -8,41 +8,35 @@ internal static class TrayConfigurationSelfTest
     public static void Run()
     {
         CheckTunBypassRuleValidation();
-        var legacyGeo = JsonSerializer.Deserialize<TraySettings>("{\"GeoDataInterval\":\"daily\"}")!;
+        CheckListenAddressParsing();
+        var legacyGeo = JsonSerializer.Deserialize<TraySettings>("{\"GeoDataInterval\":\"daily\",\"SelectedConfigId\":\"other.toml\",\"Subscriptions\":[]}")!;
         legacyGeo.ValidatePreferences();
         Expect(!legacyGeo.UserConfigurationJson().Contains("GeoDataInterval", StringComparison.Ordinal), "Removed Geo data preference was retained");
-        var changes = new ConfigurationChangeTracker("original");
-        Expect(!changes.Observe("partial"), "A partial save reloaded immediately");
-        Expect(!changes.Observe("complete"), "An unstable save was accepted");
-        Expect(changes.Observe("complete"), "A stable save did not trigger reload");
-        Expect(!changes.Observe("complete"), "An unchanged file reloaded repeatedly");
-        changes.Accept("menu update");
-        Expect(!changes.Observe("menu update"), "A client write triggered a reload loop");
+        Expect(!legacyGeo.UserConfigurationJson().Contains("SelectedConfigId", StringComparison.Ordinal), "Removed config preference was retained");
+        Expect(!legacyGeo.UserConfigurationJson().Contains("Subscriptions", StringComparison.Ordinal), "Removed subscription preference was retained");
 
         var directory = Path.Combine(Path.GetTempPath(), "TcpRoute2-TrayConfiguration-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         try
         {
             var path = Path.Combine(directory, "TcpRoute2Client.json");
-            var applied = new TraySettings { UseWintun = true };
-            Expect(!applied.AutoReloadClientSettings, "Client JSON auto-reload must default off");
-            File.WriteAllText(path, "{invalid");
-            Expect(ReferenceEquals(TraySettings.ReadForReload(path, applied, false), applied), "Disabled JSON reload read an incomplete external edit");
-            File.WriteAllText(path, "{\"UseWintun\":false,\"AutoReloadClientSettings\":true}");
-            Expect(TraySettings.ReadForReload(path, applied, false).UseWintun, "JSON edit bypassed the disabled reload setting");
-            var reloaded = TraySettings.ReadForReload(path, applied, true);
-            Expect(!reloaded.UseWintun && reloaded.AutoReloadClientSettings, "Explicit JSON reload did not apply saved settings");
+            var defaults = TraySettings.Load(path);
+            Expect(!File.Exists(path), "Loading defaults created TcpRoute2Client.json");
+            Expect(!defaults.SystemProxyEnabled && !defaults.UseWintun && !defaults.AllowLan && !defaults.AllowStun && !defaults.AllowQuic && !defaults.EnableIpv6, "Unexpected non-default safety/runtime switches");
+            Expect(defaults.TunAutoBypassLocalProxies && defaults.Appearance == "system" && defaults.Language == "system", "Common defaults were not initialized");
             var settings = new TraySettings {
-                SelectedConfigId = "config.toml", UseWintun = true, EnableIpv6 = true,
-                OutboundInterfaceId = Guid.NewGuid().ToString("D"), GeoDataLastError = "managed state",
+                UseWintun = true, EnableIpv6 = true,
+                OutboundInterfaceId = Guid.NewGuid().ToString("D"),
                 TunAutoBypassLocalProxies = false, TunBypassProcesses = new[] { @"C:\Proxy\engine.exe", "other.exe" },
                 TunBypassRules = new[] { new TunBypassRule { Network = "udp", Destinations = new[] { "192.0.2.0/24", "2001:db8::1" }, Ports = new[] { "443", "8000-9000" } } },
-                TunRecovery = new WintunNetworkState { Name = "TcpRoute-1234ABCD", InterfaceIndex = 7 }
+                TunRecovery = new WintunNetworkState { Name = "TcpRoute-1234ABCD", InterfaceIndex = 7 },
+                ProxyOwnedPort = 7070
             };
             settings.SaveUserConfiguration(path);
             var userJson = File.ReadAllText(path);
             using var json = JsonDocument.Parse(userJson);
             Expect(!json.RootElement.TryGetProperty("TunRecovery", out _), "Network recovery leaked into user configuration");
+            Expect(!json.RootElement.TryGetProperty("ProxyOwnedPort", out _), "Proxy recovery metadata leaked into user configuration");
             var loaded = TraySettings.Load(path);
             loaded.ValidatePreferences();
             Expect(loaded.UseWintun && loaded.EnableIpv6 && loaded.OutboundInterfaceId == settings.OutboundInterfaceId, "Runtime preferences did not round-trip");
@@ -52,10 +46,10 @@ internal static class TrayConfigurationSelfTest
                 loaded.TunBypassRules[0].Ports.SequenceEqual(settings.TunBypassRules[0].Ports), "Destination bypass rules did not round-trip");
             Expect(new TraySettings().TunAutoBypassLocalProxies, "Local proxy bypass must default on");
             loaded.CopyManagedStateFrom(settings);
-            Expect(loaded.TunRecovery?.InterfaceIndex == 7, "Reload discarded network recovery");
-            Expect(loaded.UserConfigurationJson() == userJson, "Managed-state changes altered the configuration signature");
+            Expect(loaded.TunRecovery?.InterfaceIndex == 7 && loaded.ProxyOwnedPort == 7070, "Reload discarded managed recovery state");
+            Expect(loaded.UserConfigurationJson() == userJson, "Managed-state changes altered the user configuration");
             loaded.TunBypassRules[0].Ports = new[] { "444" };
-            Expect(loaded.UserConfigurationJson() != userJson, "Bypass rule changes did not affect reload signature");
+            Expect(loaded.UserConfigurationJson() != userJson, "Bypass rule changes did not affect user configuration");
             loaded.TunBypassProcesses = new[] { "*.exe" };
             try { loaded.ValidatePreferences(); throw new Exception("Wildcard process bypass was accepted"); }
             catch (InvalidDataException) { }
@@ -69,6 +63,16 @@ internal static class TrayConfigurationSelfTest
             Expect(File.ReadAllText(path) == "{invalid", "Invalid user configuration was overwritten");
         }
         finally { Directory.Delete(directory, recursive: true); }
+    }
+
+    private static void CheckListenAddressParsing()
+    {
+        var listen = TcpRouteConfigParser.GetListenAddress("addr = \"0.0.0.0:8080\" # listener\n");
+        Expect(listen.Host == "0.0.0.0" && listen.Port == 8080, "Listener address was not parsed");
+        var runtime = TcpRouteConfigParser.ReplaceListenAddress("addr = \"127.0.0.1:7070\"\n", "0.0.0.0", 7070);
+        Expect(runtime.Contains("addr=\"0.0.0.0:7070\"", StringComparison.Ordinal), "Listener address was not rewritten");
+        try { TcpRouteConfigParser.GetListenAddress("addr=\"127.0.0.1:70000\""); throw new Exception("Invalid listener port was accepted"); }
+        catch (InvalidOperationException) { }
     }
 
     private static void CheckTunBypassRuleValidation()

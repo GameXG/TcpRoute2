@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -200,25 +199,5 @@ func TestDialProxyForRejectsConflictsAndCycles(t *testing.T) {
 				t.Fatal("invalid DialProxyFor was accepted")
 			}
 		})
-	}
-}
-
-func TestSubscriptionDialProxyForCanBeDeselected(t *testing.T) {
-	imported := sampleSubscriptionImport()
-	imported.Upstream.DialProxyFor = "target"
-	base := "addr='127.0.0.1:7070'\n[[UpStreams]]\nName='target'\nProxyUrl='https://127.0.0.1:8443'\n"
-	result, err := editSubscriptionTOML(subscriptionTOMLRequest{Content: base, Imports: []subscriptionImport{imported}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(result.Content, `DialProxyFor="target"`) {
-		t.Fatal("subscription import did not persist DialProxyFor")
-	}
-	removed, err := editSubscriptionTOML(subscriptionTOMLRequest{Content: result.Content, Sources: []subscriptionSource{{SourceID: "mysub", Prefix: "sub_mysub_", Nodes: map[string]string{"a": "a"}}}, Removals: []subscriptionIdentity{{SourceID: "mysub", NodeID: "a"}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(removed.Selections) != 0 || !strings.Contains(removed.Content, "Remove=true") || !strings.Contains(removed.Content, "DialProxyFor=\"target\"") {
-		t.Fatal("subscription prefix was not soft-removed")
 	}
 }

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <dimen name="page_margin">20dp</dimen>
-    <dimen name="card_radius">22dp</dimen>
-    <dimen name="card_padding">20dp</dimen>
-    <dimen name="control_radius">12dp</dimen>
-</resources>

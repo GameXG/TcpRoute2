@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using System.Drawing;
-using System.Windows.Threading;
 using Forms = System.Windows.Forms;
 
 namespace TcpRouteTray;
@@ -13,34 +11,16 @@ internal sealed class TrayIconHost : IDisposable
     private readonly Forms.NotifyIcon _icon;
     private readonly Icon _trayIcon;
     private readonly Forms.ContextMenuStrip _menu = new();
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(750) };
-    private readonly ConfigurationChangeTracker _changes;
     private bool _busy;
-    private bool _geoBusy;
-    private bool _subscriptionSelectionDirty;
-    private bool _menuOpen;
-    private DateTime _nextGeoAttempt;
-    private DateTime _nextSubscriptionAttempt;
-    private readonly ConfigurationChangeTracker _readErrors = new("");
 
     public TrayIconHost(TcpRouteController controller, LogWindow window, System.Windows.Application application)
     {
         _controller = controller; _window = window; _application = application;
-        _changes = new ConfigurationChangeTracker(controller.AppliedConfigurationSignature());
-        _menu.Opening += (_, _) => { RebuildMenu(); _menuOpen = true; };
-        _menu.Closed += (_, _) => {
-            _menuOpen = false;
-            // Let the clicked command start before applying deferred node changes.
-            _application.Dispatcher.BeginInvoke(new Action(async () => {
-                if (_subscriptionSelectionDirty && !_busy && !_menuOpen)
-                    await RunAsync(() => Task.CompletedTask, rebuild: false);
-            }));
-        };
+        _menu.Opening += (_, _) => RebuildMenu();
         _trayIcon = LoadIcon();
         _icon = new Forms.NotifyIcon { ContextMenuStrip = _menu, Icon = _trayIcon, Text = "TcpRoute2", Visible = true };
         _icon.MouseClick += (_, args) => { if (args.Button == Forms.MouseButtons.Left) _window.ShowOutput(); };
-        _timer.Tick += async (_, _) => await PollConfigurationAsync();
-        _timer.Start(); RebuildMenu();
+        RebuildMenu();
     }
 
     public Task StartAsync() => RunAsync(() => _controller.StartAsync());
@@ -98,7 +78,6 @@ internal sealed class TrayIconHost : IDisposable
         Choice(preferences, "STUN", _controller.AllowStun, () => _controller.SetAllowStun(!_controller.AllowStun), !running && !_controller.IsStarting);
         Choice(preferences, "QUIC", _controller.AllowQuic, () => _controller.SetAllowQuic(!_controller.AllowQuic), !running && !_controller.IsStarting);
         Choice(preferences, "IPv6", _controller.EnableIpv6, () => _controller.SetEnableIpv6(!_controller.EnableIpv6), !running && !_controller.IsStarting);
-        Choice(preferences, T("Automatic client settings reload", "自动重载客户端设置", "自動重新載入客戶端設定"), _controller.AutoReloadClientSettings, () => _controller.SetAutoReloadClientSettings(!_controller.AutoReloadClientSettings), true);
         var language = new Forms.ToolStripMenuItem(T("Language", "语言", "語言"));
         foreach (var option in new[] { (Id: "system", Label: T("System", "跟随系统", "跟隨系統")), (Id: "en", Label: "English"), (Id: "zh-Hans", Label: "简体中文"), (Id: "zh-Hant", Label: "繁體中文") })
             Choice(language, option.Label, _controller.Language == option.Id, () => _controller.SetLanguage(option.Id), true);
@@ -107,81 +86,7 @@ internal sealed class TrayIconHost : IDisposable
         foreach (var option in new[] { (Id: "system", Label: T("System", "跟随系统", "跟隨系統")), (Id: "light", Label: T("Light", "浅色", "淺色")), (Id: "dark", Label: T("Dark", "深色", "深色")) })
             Choice(appearance, option.Label, _controller.Appearance == option.Id, () => _controller.SetAppearance(option.Id), true);
         preferences.DropDownItems.Add(appearance);
-        Add(preferences.DropDownItems, T("Edit client configuration...", "编辑客户端配置…", "編輯客戶端配置…"), () => EditFile(_controller.SettingsPath));
 
-        var configurations = Submenu(T("Configuration", "配置", "配置"));
-        foreach (var config in _controller.LoadConfigs())
-        {
-            var profile = new Forms.ToolStripMenuItem(config.Name) { Checked = config.Id == _controller.SelectedConfigId };
-            Add(profile.DropDownItems, T("Use this configuration", "使用此配置", "使用此配置"), async () => {
-                _controller.SelectConfig(config.Id); await _controller.ReloadConfigurationAsync();
-            });
-            Add(profile.DropDownItems, T("Edit file...", "编辑文件…", "編輯檔案…"), () => EditFile(config.Path));
-            configurations.DropDownItems.Add(profile);
-        }
-        Add(configurations.DropDownItems, T("Open configuration folder", "打开配置目录", "開啟配置目錄"), () => { _controller.OpenConfigFolder(); return Task.CompletedTask; });
-        Add(configurations.DropDownItems, T("Reload now", "立即重载", "立即重新載入"), () => _controller.ReloadConfigurationAsync());
-        var subscriptions = Submenu(T("Subscriptions", "订阅", "訂閱"));
-        Add(subscriptions.DropDownItems, T("Edit subscriptions...", "编辑订阅…", "編輯訂閱…"), () => EditFile(_controller.SettingsPath));
-        foreach (var source in _controller.Subscriptions)
-        {
-            var menu = new Forms.ToolStripMenuItem((string.IsNullOrEmpty(source.Name) ? source.Id : source.Name).Replace("&", "&&")) { DropDown = new SubscriptionNodeMenu() };
-            subscriptions.DropDownItems.Add(menu);
-            var exitHint = T("Press Esc or click outside to exit editing", "按 Esc 或点击菜单外部退出编辑", "按 Esc 或點擊選單外部退出編輯");
-            menu.DropDownItems.Add(new Forms.ToolStripMenuItem(exitHint) { Enabled = false });
-            menu.DropDownItems.Add(new Forms.ToolStripSeparator());
-            Add(menu.DropDownItems, T("Update now", "立即更新", "立即更新"), () => _controller.RefreshSubscriptionAsync(source.Id));
-            try
-            {
-                var cache = _controller.SubscriptionCache(source);
-                var selectedNodes = _controller.SubscriptionSelectedNodes(source.Id);
-                var status = new Forms.ToolStripMenuItem { Enabled = false };
-                void UpdateStatus() => status.Text = $"{selectedNodes.Count} / {cache.Nodes.Count} · {cache.UpdatedAt.ToLocalTime():g}";
-                UpdateStatus();
-                menu.DropDownItems.Add(status);
-                void AddNode(Forms.ToolStripItemCollection items, string nodeId, string label, bool available)
-                {
-                    Forms.ToolStripMenuItem? item = null;
-                    item = Add(items, label.Replace("&", "&&"), async () => {
-                        var selected = !item!.Checked;
-                        await _controller.SelectSubscriptionNodeAsync(source.Id, nodeId, selected, reload: false);
-                        item.Checked = selected;
-                        item.Enabled = available || selected;
-                        if (selected) selectedNodes.Add(nodeId); else selectedNodes.Remove(nodeId);
-                        UpdateStatus();
-                        _subscriptionSelectionDirty = true;
-                    }, available || selectedNodes.Contains(nodeId), rebuild: false, keepOpen: true);
-                    item.Checked = selectedNodes.Contains(nodeId);
-                    item.ToolTipText = source.ManagedPrefix + nodeId;
-                }
-                foreach (var page in cache.Nodes.Chunk(50).Select((nodes, index) => (nodes, index)))
-                {
-                    var items = menu.DropDownItems;
-                    if (cache.Nodes.Count > 50)
-                    {
-                        var group = new Forms.ToolStripMenuItem($"{page.index * 50 + 1}-{page.index * 50 + page.nodes.Length}") { DropDown = new SubscriptionNodeMenu() };
-                        group.DropDownItems.Add(new Forms.ToolStripMenuItem(exitHint) { Enabled = false });
-                        group.DropDownItems.Add(new Forms.ToolStripSeparator());
-                        items.Add(group); items = group.DropDownItems;
-                    }
-                    foreach (var node in page.nodes)
-                    {
-                        var label = (node.Removed ? T("[Removed] ", "[已移除] ", "[已移除] ") : "") + node.Name;
-                        AddNode(items, node.Id, label, !node.Removed);
-                    }
-                }
-                foreach (var missingId in selectedNodes.Except(cache.Nodes.Select(node => node.Id), StringComparer.Ordinal))
-                {
-                    AddNode(menu.DropDownItems, missingId, T("[Not in cache] ", "[缓存缺失] ", "[快取缺失] ") + missingId, false);
-                }
-            }
-            catch { menu.DropDownItems.Add(new Forms.ToolStripMenuItem(T("Cache unavailable; update required", "缓存不可用，请更新", "快取不可用，請更新")) { Enabled = false }); }
-        }
-        var geo = Submenu(T("Geo data", "Geo 数据", "Geo 資料"));
-        var snapshot = _controller.GetGeoDataSnapshot();
-        geo.DropDownItems.Add(new Forms.ToolStripMenuItem($"geosite: {snapshot.GeositeBytes:N0} B / geoip: {snapshot.GeoipBytes:N0} B") { Enabled = false });
-        geo.DropDownItems.Add(new Forms.ToolStripMenuItem($"{snapshot.Interval} / {snapshot.LastSuccess?.ToLocalTime().ToString("g") ?? "-"}") { Enabled = false });
-        Add(geo.DropDownItems, T("Update now", "立即更新", "立即更新"), async () => { await _controller.UpdateGeoDataAsync(); });
         Add(_menu.Items, T("Export activity log...", "导出活动日志…", "匯出活動日誌…"), () => { _controller.OpenLogs(); return Task.CompletedTask; });
         _menu.Items.Add(new Forms.ToolStripSeparator());
         Add(_menu.Items, T("Quit", "退出", "退出"), () => { _window.AllowClose(); _window.Close(); _application.Shutdown(); return Task.CompletedTask; });
@@ -198,69 +103,21 @@ internal sealed class TrayIconHost : IDisposable
         item.Checked = selected; return item;
     }
 
-    private Forms.ToolStripMenuItem Add(Forms.ToolStripItemCollection items, string label, Func<Task> action, bool enabled = true, bool rebuild = true, bool keepOpen = false)
+    private Forms.ToolStripMenuItem Add(Forms.ToolStripItemCollection items, string label, Func<Task> action, bool enabled = true)
     {
-        var item = keepOpen ? new SubscriptionNodeMenuItem(label) : new Forms.ToolStripMenuItem(label);
+        var item = new Forms.ToolStripMenuItem(label);
         item.Enabled = enabled && !_busy && !_controller.IsStarting;
-        item.Click += async (_, _) => await RunAsync(action, rebuild); items.Add(item); return item;
+        item.Click += async (_, _) => await RunAsync(action);
+        items.Add(item); return item;
     }
 
-    private static Task EditFile(string path)
-    {
-        var start = new ProcessStartInfo("notepad.exe") { UseShellExecute = true }; start.ArgumentList.Add(path);
-        _ = Process.Start(start) ?? throw new InvalidOperationException("Could not open the configuration file.");
-        return Task.CompletedTask;
-    }
-
-    private string ReadSignature()
-    {
-        try { return _controller.ReadConfigurationSnapshot(_controller.AutoReloadClientSettings).Signature; }
-        catch (Exception error) { _controller.RecordEvent(error.Message); return ""; }
-    }
-
-    private async Task RunAsync(Func<Task> action, bool rebuild = true)
+    private async Task RunAsync(Func<Task> action)
     {
         if (_busy) return;
         _busy = true;
-        var success = false;
-        try {
-            await action();
-            if (_subscriptionSelectionDirty && !_menuOpen)
-            {
-                _subscriptionSelectionDirty = false;
-                if (_controller.AutoReloadClientSettings) await _controller.ReloadConfigurationAsync();
-            }
-            success = true;
-        }
+        try { await action(); }
         catch (Exception error) { ReportError(error); }
-        finally { _busy = false; _changes.Accept(success ? _controller.AppliedConfigurationSignature() : ReadSignature()); if (rebuild) RebuildMenu(); }
-    }
-
-    private async Task PollConfigurationAsync()
-    {
-        if (_busy || _controller.IsStarting || _menuOpen) return;
-        try
-        {
-            var next = _controller.ReadConfigurationSnapshot(_controller.AutoReloadClientSettings); _readErrors.Accept("");
-            if (_changes.Observe(next.Signature)) await RunAsync(() => _controller.ReloadConfigurationAsync(_controller.AutoReloadClientSettings));
-        }
-        catch (Exception error)
-        {
-            if (_readErrors.Observe(error.Message)) ReportError(error);
-        }
-        if (DateTime.UtcNow >= _nextSubscriptionAttempt)
-        {
-            _nextSubscriptionAttempt = DateTime.UtcNow.AddMinutes(1);
-            try { if (_controller.SubscriptionsDue()) await RunAsync(() => _controller.RefreshDueSubscriptionsAsync()); }
-            catch (Exception error) { ReportError(error); }
-        }
-        if (!_geoBusy && DateTime.UtcNow >= _nextGeoAttempt && GeoDataManager.IsDue(_controller.GetGeoDataSnapshot()))
-        {
-            _geoBusy = true; _nextGeoAttempt = DateTime.UtcNow.AddMinutes(5);
-            try { await _controller.UpdateGeoDataAsync(onlyIfDue: true); }
-            catch (Exception error) { ReportError(error); }
-            finally { _geoBusy = false; }
-        }
+        finally { _busy = false; RebuildMenu(); }
     }
 
     private void ReportError(Exception error)
@@ -279,7 +136,7 @@ internal sealed class TrayIconHost : IDisposable
 
     public void Dispose()
     {
-        _timer.Stop(); _window.AllowClose(); _window.Close();
+        _window.AllowClose(); _window.Close();
         _icon.Visible = false; _icon.Dispose(); _trayIcon.Dispose(); _menu.Dispose();
     }
 }

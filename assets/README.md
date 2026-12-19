@@ -1,14 +1,13 @@
 # Shared assets
 
-`TcpRoute2-AppIcon.png` and `TcpRoute2-AppIcon.ico` are desktop renditions of the
-Android adaptive icon, which is the canonical TcpRoute2 product mark. Keep the
-desktop renditions consistent with the Android launcher artwork.
+`TcpRoute2-AppIcon.png` and `TcpRoute2-AppIcon.ico` are the desktop renditions of
+the TcpRoute2 product mark. Keep them consistent with the Windows tray client.
 
 ## Geo data
 
 `geosite.dat` is the Xray-compatible domain-list resource used by
-`Type="geosite"`, `Path="geosite:gfw,geosite:cn"` rules. The core loads the data
-beside its executable; Android uses its private Geo directory.
+`Type="geosite"`, `Path="geosite:gfw,geosite:cn"` rules. The core loads and updates
+the data beside its executable.
 
 - Source: `Loyalsoldier/v2ray-rules-dat`
 - Release: `202608012248`
@@ -28,4 +27,4 @@ policy as Geosite.
 - SHA-256: `6ba63d75f307d16a81ae09406ddcf2779fa75cb642d4aae59613370d62d33509`
 - License: GPL-3.0 (see the source repository)
 
-Supported client packages bundle both files. Android also exposes an independent Geo data manager that updates the pair only after both release checksums pass.
+Release packages bundle both files. TcpRoute2 core verifies the pair before replacing it; failed downloads or checksum mismatches retain the previously installed files.

@@ -96,7 +96,23 @@ CorrectDelay=0
 #Type="geosite"
 #Path="geosite:apple,geosite:google"
 
-# GeoIP 匹配没有域名的 IPv4/IPv6 目标；内置数据文件由客户端统一管理。
+# GeoIP 匹配没有域名的 IPv4/IPv6 目标；数据文件位于 TcpRoute2 程序目录。
 #[[UpStreams.Whitelist]]
 #Type="geoip"
 #Path="geoip:cn,geoip:private"
+
+# Geo 数据由核心统一更新：文件缺失时启动会尝试下载，失败会提示手工下载方式。
+# 手动立即更新：TcpRoute2 -config config.toml -update-geo
+# UpdateInterval 为 0 表示仅手动更新；设置为正数（最小 1m）时由核心周期更新。
+# 未提供 ChecksumURL 时不下载校验文件；校验或下载失败都会保留原有数据。
+#[[GeoData]]
+#Type="geosite"
+#URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat"
+#ChecksumURL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat.sha256sum"
+#UpdateInterval="0"
+
+#[[GeoData]]
+#Type="geoip"
+#URL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat"
+#ChecksumURL="https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat.sha256sum"
+#UpdateInterval="0"

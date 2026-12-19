@@ -7,7 +7,6 @@ DIST_DIR="$ROOT_DIR/dist"
 CHECKSUM_FILE="$DIST_DIR/SHA256SUMS.txt"
 
 ASSETS=(
-  "$DIST_DIR/TcpRoute2-v$VERSION-android.apk"
   "$DIST_DIR/TcpRoute2-v$VERSION-linux-amd64.tar.gz"
   "$DIST_DIR/TcpRoute2-v$VERSION-linux-arm64.tar.gz"
   "$DIST_DIR/TcpRoute2-v$VERSION-core-macos-arm64.tar.gz"

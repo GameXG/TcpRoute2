@@ -31,7 +31,6 @@ for artifact in \
   "$DIST_DIR"/TcpRoute2-v*-win-x64.zip \
   "$DIST_DIR"/TcpRoute2-v*-win-arm64.zip; do
   case "$(basename "$artifact")" in
-    "TcpRoute2-v$VERSION-android.apk"|\
     "TcpRoute2-v$VERSION-linux-amd64.tar.gz"|\
     "TcpRoute2-v$VERSION-linux-arm64.tar.gz"|\
     "TcpRoute2-v$VERSION-core-macos-arm64.tar.gz"|\

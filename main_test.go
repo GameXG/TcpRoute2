@@ -11,6 +11,7 @@ func TestParseAppArguments(t *testing.T) {
 		args        []string
 		wantPath    string
 		wantVersion bool
+		wantUpdate  bool
 		wantConfig  []string
 	}{
 		{
@@ -20,10 +21,17 @@ func TestParseAppArguments(t *testing.T) {
 		},
 		{
 			name:        "separates application and config flags",
-			args:        []string{"-config", "/tmp/android.toml", "-addr", "127.0.0.1:7070", "--version"},
-			wantPath:    "/tmp/android.toml",
+			args:        []string{"-config", "/tmp/route.toml", "-addr", "127.0.0.1:7070", "--version"},
+			wantPath:    "/tmp/route.toml",
 			wantVersion: true,
 			wantConfig:  []string{"-addr", "127.0.0.1:7070"},
+		},
+		{
+			name:       "recognizes manual geo update",
+			args:       []string{"--update-geo", "-config", "route.toml"},
+			wantPath:   "route.toml",
+			wantUpdate: true,
+			wantConfig: []string{},
 		},
 		{
 			name:       "supports equals syntax",
@@ -35,19 +43,19 @@ func TestParseAppArguments(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			path, version, configArgs, err := parseAppArguments(test.args)
+			path, version, updateGeo, configArgs, err := parseAppArguments(test.args)
 			if err != nil {
 				t.Fatalf("parseAppArguments() error = %v", err)
 			}
-			if path != test.wantPath || version != test.wantVersion || !reflect.DeepEqual(configArgs, test.wantConfig) {
-				t.Fatalf("parseAppArguments() = (%q, %v, %v), want (%q, %v, %v)", path, version, configArgs, test.wantPath, test.wantVersion, test.wantConfig)
+			if path != test.wantPath || version != test.wantVersion || updateGeo != test.wantUpdate || !reflect.DeepEqual(configArgs, test.wantConfig) {
+				t.Fatalf("parseAppArguments() = (%q, %v, %v, %v), want (%q, %v, %v, %v)", path, version, updateGeo, configArgs, test.wantPath, test.wantVersion, test.wantUpdate, test.wantConfig)
 			}
 		})
 	}
 }
 
 func TestParseAppArgumentsRejectsMissingConfigPath(t *testing.T) {
-	if _, _, _, err := parseAppArguments([]string{"-config"}); err == nil {
+	if _, _, _, _, err := parseAppArguments([]string{"-config"}); err == nil {
 		t.Fatal("parseAppArguments() accepted -config without a path")
 	}
 }

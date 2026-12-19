@@ -1,6 +1,5 @@
 param(
     [string]$TcpRouteExe = "",
-    [string]$ConfigName = "config",
     [switch]$AllowLAN,
     [switch]$SetSystemProxy,
     [ValidateSet("start", "stop", "restart", "status", "open-config", "clear-proxy")]
@@ -19,8 +18,7 @@ function Ensure-Directories {
 }
 
 function Ensure-DefaultConfig {
-    $hasConfig = Get-ChildItem -Path $ConfigDir -Filter "*.toml" -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $hasConfig) {
+    if (Test-Path (Join-Path $ConfigDir "config.toml")) {
         return
     }
 
@@ -58,7 +56,7 @@ function Resolve-TcpRouteExe {
 }
 
 function Get-ConfigPath {
-    $path = Join-Path $ConfigDir "$ConfigName.toml"
+    $path = Join-Path $ConfigDir "config.toml"
     if (!(Test-Path $path)) {
         throw "Config not found: $path"
     }

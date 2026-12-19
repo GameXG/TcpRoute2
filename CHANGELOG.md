@@ -1,5 +1,26 @@
 # TcpRoute2 Release Notes
 
+## 1.2
+
+- Removed the Android client and historical macOS GUI client; the Windows tray
+  client is the only maintained GUI client.
+- Removed client TOML editing, subscription parsing, subscription menus, and
+  multi-profile management. The Windows client now uses a single `config.toml`
+  beside the executable and applies config edits on session restart.
+- Removed the core `--subscription-toml` helper and subscription TOML editor.
+- Moved Geo data updates into the TcpRoute2 core: `[[GeoData]]` supports URLs,
+  optional checksum URLs, and periodic `UpdateInterval`; missing files trigger a
+  verified download; `-update-geo` forces a manual update; failed downloads or
+  checksum mismatches retain the previous files.
+- Kept the Windows client Appearance setting (activity log light/dark colors)
+  and runtime STUN/QUIC/IPv6, interface, system proxy, and Wintun controls.
+- Windows client preferences are optional: `TcpRoute2Client.json` is created
+  only after a user changes a client setting; built-in defaults apply when it is
+  absent, and an existing file overrides defaults at startup.
+- Removed the subscription-only Windows tray menu test project and replaced
+  the obsolete Android/menu workflows with a Windows client build/self-test
+  workflow.
+
 ## 1.1
 
 - Windows subscription node menus support repeated selection, Esc and outside-click

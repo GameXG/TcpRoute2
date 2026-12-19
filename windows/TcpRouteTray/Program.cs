@@ -7,8 +7,6 @@ internal static class Program
     {
         if (args.Contains("--self-test", StringComparer.OrdinalIgnoreCase))
         {
-            ConfigCodecSelfTest.Run();
-            GeoDataManagerSelfTest.Run();
             WintunDependenciesSelfTest.Run();
             TrayConfigurationSelfTest.Run();
             PowerShellOutputSelfTest.Run();

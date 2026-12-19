@@ -41,7 +41,7 @@ Path = "geosite:gfw"
 - `addr`：TcpRoute2 对外监听地址（SOCKS4、SOCKS4a、SOCKS5、HTTP 与 CONNECT 共用端口）。
 - `Hosts[]`：标准 hosts 规则源；`Path` 支持本地文件或 HTTP(S) URL，`Type` 支持 `base`、`suffix`、`pan`、`regex`，`Credit` 会随每个 DNS 候选参与端口安全过滤。
 - `UpStreams[].Name`：线路唯一标识，也用于 `upProxy`、`DialProxyFor` 引用。
-- `UpStreams[].Alias`：可选的可读别名；订阅节点在此保存真实节点名，不参与线路引用。
+- `UpStreams[].Alias`：可选的可读别名，不参与线路引用。
 - `UpStreams[].ProxyUrl`：代理线路 URL（连接格式见 ProxyClient 文档）。
 - `UpStreams[].DnsResolve`：是否本地先解析域名再连接。
 
@@ -62,7 +62,7 @@ Path = "geosite:gfw"
 - `Type="suffix"`：每行匹配一个域名及其所有子域。
 - `Type="pan"`：每行使用 `*`、`?` 通配符。
 - `Type="regex"`：每行是一个正则表达式。
-- Geosite：使用 `Type="geosite"`、`Path="geosite:apple,geosite:google"`；`geosite.dat` 固定取 TcpRoute2 程序目录，缺少时报错。Quick UI 编辑紧凑集合名称。旧的自定义数据文件格式保留读取和往返兼容。
+- Geosite：使用 `Type="geosite"`、`Path="geosite:apple,geosite:google"`；`geosite.dat` 固定取 TcpRoute2 程序目录，缺少时会尝试由核心下载或提示手工下载。旧的自定义数据文件格式保留读取兼容。
 - GeoIP：使用 `Type="geoip"`、`Path="geoip:cn,geoip:private"`；`geoip.dat` 固定取 TcpRoute2 程序目录，缺少时报错。匹配目标 IPv4/IPv6 地址，旧的自定义数据文件格式保留兼容。
 - `UpdateInterval`：远程来源的更新间隔，使用 Go duration 格式，例如 `1.5h`、`2h45m`；最小为 `1m`，下载失败后 1 分钟重试。
 
@@ -119,7 +119,7 @@ ProxyUrl="https://proxy.example.com:443"
 ```
 
 该链路连接顺序为 TcpRoute2 → sub_mysub_node1 → exit → 目标。
-设置 `DialProxyFor` 只增加前置用途，线路仍按自己的黑白名单、信誉度和延迟参与普通请求竞速。目标线路无需引用订阅节点；取消前置节点后，目标按自己的原始 `ProxyUrl` 连接，不残留对已删除节点的引用。
+设置 `DialProxyFor` 只增加前置用途，线路仍按自己的黑白名单、信誉度和延迟参与普通请求竞速。目标线路无需引用前置节点；删除前置节点后，目标按自己的原始 `ProxyUrl` 连接。
 
 - `DialProxyFor` 支持用逗号分隔多个 `Name` 选择器，区分大小写；允许前向引用和多级链。只匹配 `Name`，不匹配显示用的 `Alias`。
 - 每个选择器优先精确匹配；没有同名节点时按前缀匹配。末尾加 `*` 可明确按前缀匹配，即使存在同名前缀节点。重叠选择器会去重，不会重复生成同一前置关系。
@@ -129,9 +129,9 @@ ProxyUrl="https://proxy.example.com:443"
 - 每个选择器都必须匹配至少一个目标；自指、循环、冲突和不支持的协议会在载入时报错。匹配到的 `Remove=true` 节点不生成链路。
 - 继承的是前置的代理 URL；目标的 `DnsResolve`、`Credit`、`Sleep`、`CorrectDelay` 和黑白名单仍属于目标线路，不继承前置线路的这些策略参数。
   例如 A 的 `Sleep=3000`、B 的 `Sleep=25`：A 单独竞速时延迟 3000 毫秒；经 A 加速的 B 只按 25 毫秒参与竞速。
-  订阅池中已知节点取消选中时删除其 TOML 表及附属规则，重选时使用当前订阅值和默认值。仅对订阅或已验证节点池中找不到的节点保留 `Remove=true` 保护；缓存暂不可用时保留现有配置。显式 `upProxy` 引用必须保持有效，否则取消操作报错并保留原文件。
+  显式 `upProxy` 引用必须保持有效；未知引用会在启动时报错，不会修改原文件。
 - 当前 ProxyClient 的 HTTP/HTTPS/SOCKS 和 Xray 扩展协议目标均可接收前置；TcpRoute2 会在创建扩展协议本地客户端后显式绑定前置。直连目标不能配置此项。
-- 原有显式 `upProxy=节点名` 继续兼容，也仍要求被引用节点存在。需自由取消订阅前置时，使用上面的反向声明方式。
+- 原有显式 `upProxy=节点名` 继续兼容，也仍要求被引用节点存在。
 
 例如让 A 作为三个台湾节点的前置，加速这些节点的访问：
 
@@ -176,7 +176,7 @@ socks5://host:port
 
 说明：
 
-- 可视化客户端提供 `socks5` 的新建入口。
+- 配置文件直接编辑，客户端不提供 TOML 编辑器或订阅管理。
 - 当前 `socks5` 按无认证方式使用（不配置用户名密码）。
 
 ## 3.3 http / https

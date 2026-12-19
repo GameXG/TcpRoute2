@@ -1,0 +1,29 @@
+name: Windows Client
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/windows-client.yml"
+      - "windows/**"
+  pull_request:
+    paths:
+      - ".github/workflows/windows-client.yml"
+      - "windows/**"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build tray client
+        run: dotnet build windows/TcpRouteTray/TcpRouteTray.csproj --configuration Release
+      - name: Run client self-tests
+        run: dotnet run --project windows/TcpRouteConfigSelfTest/TcpRouteConfigSelfTest.csproj --configuration Release

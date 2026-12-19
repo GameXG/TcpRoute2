@@ -13,10 +13,6 @@ internal sealed class TraySettings
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
-    public string? SelectedConfigId { get; set; }
-
-    public string? ExecutablePath { get; set; }
-
     public bool AllowLan { get; set; }
 
     public bool SystemProxyEnabled { get; set; }
@@ -27,12 +23,10 @@ internal sealed class TraySettings
 
     public bool EnableIpv6 { get; set; }
     public bool UseWintun { get; set; }
-    public bool AutoReloadClientSettings { get; set; }
     public string OutboundInterfaceId { get; set; } = "";
     public bool TunAutoBypassLocalProxies { get; set; } = true;
     public string[] TunBypassProcesses { get; set; } = Array.Empty<string>();
     public TunBypassRule[] TunBypassRules { get; set; } = Array.Empty<TunBypassRule>();
-    public SubscriptionSource[] Subscriptions { get; set; } = [];
     public WintunNetworkState? TunRecovery { get; set; }
     public WindowsProxy.Snapshot? ProxyRecovery { get; set; }
     public int ProxyOwnedPort { get; set; }
@@ -41,29 +35,15 @@ internal sealed class TraySettings
 
     public string Language { get; set; } = "system";
 
-    public DateTimeOffset? GeoDataLastSuccess { get; set; }
-
-    public string? GeoDataLastError { get; set; }
-
     public void CopyManagedStateFrom(TraySettings source)
     {
         TunRecovery = source.TunRecovery;
         ProxyRecovery = source.ProxyRecovery;
         ProxyOwnedPort = source.ProxyOwnedPort;
-        GeoDataLastSuccess = source.GeoDataLastSuccess;
-        GeoDataLastError = source.GeoDataLastError;
     }
 
     public void ValidatePreferences()
     {
-        if (Subscriptions is null || Subscriptions.Length > 16) throw new InvalidDataException("Subscriptions must be an array of at most 16 sources.");
-        var subscriptionIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var source in Subscriptions)
-        {
-            if (source is null) throw new InvalidDataException("A subscription must be an object.");
-            source.Validate();
-            if (!subscriptionIds.Add(source.Id)) throw new InvalidDataException("Duplicate subscription Id: " + source.Id);
-        }
         if (TunBypassRules is null) throw new InvalidDataException("TunBypassRules must be an array.");
         for (var index = 0; index < TunBypassRules.Length; index++)
         {
@@ -80,18 +60,11 @@ internal sealed class TraySettings
     }
 
     public string UserConfigurationJson() => JsonSerializer.Serialize(new {
-        SelectedConfigId, ExecutablePath, AllowLan, SystemProxyEnabled, AllowStun, AllowQuic,
-        EnableIpv6, UseWintun, AutoReloadClientSettings, OutboundInterfaceId, TunAutoBypassLocalProxies, TunBypassProcesses, TunBypassRules, Subscriptions, Appearance, Language
+        AllowLan, SystemProxyEnabled, AllowStun, AllowQuic, EnableIpv6, UseWintun,
+        OutboundInterfaceId, TunAutoBypassLocalProxies, TunBypassProcesses, TunBypassRules, Appearance, Language
     }, FileJsonOptions);
 
     public void SaveUserConfiguration(string path) => SaveJson(path, UserConfigurationJson());
-
-    internal static TraySettings ReadForReload(string path, TraySettings applied, bool reloadClientSettings)
-    {
-        if (!reloadClientSettings) return applied;
-        if (!File.Exists(path)) throw new FileNotFoundException("Client configuration is missing; current settings retained.", path);
-        return Load(path);
-    }
 
     public static TraySettings Load(string path)
     {

@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -529,10 +528,6 @@ func executableGeoSitePath() (string, error) {
 }
 
 func executableGeoDataPath(name string) (string, error) {
-	// Android installs executables in a read-only native-library directory.
-	if runtime.GOOS == "android" {
-		return platform.GetAssetLocation(name), nil
-	}
 	executable, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("locate TcpRoute2 executable: %w", err)

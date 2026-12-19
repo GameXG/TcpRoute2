@@ -59,10 +59,7 @@ type ServerConfigDomainList struct {
 }
 
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "--subscription-toml" {
-		os.Exit(runSubscriptionTOMLEditor())
-	}
-	configPath, printVersion, configArgs, err := parseAppArguments(os.Args[1:])
+	configPath, printVersion, updateGeo, configArgs, err := parseAppArguments(os.Args[1:])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -84,6 +81,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	if updateGeo {
+		if err := updateGeoDataCLI(serverConfig.GeoData); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(serverConfig.PreHttpPorts) == 0 && len(serverConfig.PreHttpsPorts) == 0 {
 		serverConfig.PreHttpPorts = []int{80}
 		serverConfig.PreHttpsPorts = []int{443}
@@ -96,6 +100,11 @@ func main() {
 		os.Exit(2)
 	}
 	if err := initializeWindowsNetwork(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	geoManager, err := prepareGeoData(serverConfig.GeoData)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
@@ -145,6 +154,7 @@ func main() {
 		}
 	}
 
+	geoManager.StartScheduler()
 	// 服务器监听
 	if err := startWindowsTun(upStream, configs); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -181,7 +191,7 @@ func configurationBaseDirectory(configPath string) (string, error) {
 	return base, nil
 }
 
-func parseAppArguments(args []string) (configPath string, printVersion bool, configArgs []string, err error) {
+func parseAppArguments(args []string) (configPath string, printVersion bool, updateGeo bool, configArgs []string, err error) {
 	configPath = "config.toml"
 	configArgs = make([]string, 0, len(args))
 
@@ -190,9 +200,11 @@ func parseAppArguments(args []string) (configPath string, printVersion bool, con
 		switch {
 		case argument == "-version" || argument == "--version":
 			printVersion = true
+		case argument == "-update-geo" || argument == "--update-geo":
+			updateGeo = true
 		case argument == "-config" || argument == "--config":
 			if index+1 >= len(args) {
-				return "", false, nil, fmt.Errorf("%s requires a file path", argument)
+				return "", false, false, nil, fmt.Errorf("%s requires a file path", argument)
 			}
 			index++
 			configPath = args[index]
@@ -206,7 +218,7 @@ func parseAppArguments(args []string) (configPath string, printVersion bool, con
 	}
 
 	if configPath == "" {
-		return "", false, nil, fmt.Errorf("config path must not be empty")
+		return "", false, false, nil, fmt.Errorf("config path must not be empty")
 	}
-	return configPath, printVersion, configArgs, nil
+	return configPath, printVersion, updateGeo, configArgs, nil
 }
